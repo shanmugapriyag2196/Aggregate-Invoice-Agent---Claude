@@ -299,7 +299,7 @@ export default function App() {
 
             <section className="panel daily" id="days">
               <div className="panel-head">
-                <h2>Day by day</h2>
+                <h2>Daily detail</h2>
                 <div className="day-tools">
                   <select aria-label="Month" value={selMonth} onChange={(e) => setDayMonth(e.target.value)} disabled={!monthKeys.length}>
                     {monthKeys.map((k) => <option key={k} value={k}>{monthLabel(k)}</option>)}
@@ -311,24 +311,21 @@ export default function App() {
                 <div className="scroll">
                   <table>
                     <thead>
-                      <tr><th>Date</th><th className="num">Emails</th><th className="num">Loaded</th><th className="num">Remain</th></tr>
+                      <tr><th>Date</th><th className="num">Emails</th><th className="num">Loaded to QB</th><th className="num">Remain</th></tr>
                     </thead>
                     <tbody>
-                      {dayList.map((d) => {
+                      {[...dayList].reverse().filter((d) => byDate[d]).map((d) => {
                         const r = byDate[d];
                         return (
                           <tr key={d} className={d === localToday() ? "is-today" : ""}>
-                            <td>{dayLabel(d)}</td>
-                            <td className="num">{r ? fmt(r.emails) : "–"}</td>
-                            <td className="num">{r ? fmt(r.loaded) : "–"}</td>
-                            <td className="num r">{r ? fmt(r.remain) : "–"}</td>
+                            <td>{d}</td>
+                            <td className="num">{fmt(r.emails)}</td>
+                            <td className="num">{fmt(r.loaded)}</td>
+                            <td className="num r">{fmt(r.remain)}</td>
                           </tr>
                         );
                       })}
                     </tbody>
-                    <tfoot>
-                      <tr><td>Total · {monthTotals.n} of {dayList.length} days (Remain: closing)</td><td className="num">{fmt(monthTotals.emails)}</td><td className="num">{fmt(monthTotals.loaded)}</td><td className="num">{fmt(monthTotals.remain)}</td></tr>
-                    </tfoot>
                   </table>
                 </div>
               ) : (
