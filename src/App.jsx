@@ -31,6 +31,19 @@ async function downloadMonthlyXlsx(months) {
   }).toFile(`VG_Invoice_Monthly_Counts_${localToday()}.xlsx`);
 }
 
+function Ring({ pct }) {
+  const r = 52, c = 2 * Math.PI * r;
+  return (
+    <div className="ring" role="img" aria-label={`${pct}% of emails loaded`}>
+      <svg viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r={r} className="ring-bg" />
+        <circle cx="60" cy="60" r={r} className="ring-fg" strokeDasharray={c} strokeDashoffset={c * (1 - pct / 100)} style={{ "--full": c }} transform="rotate(-90 60 60)" />
+      </svg>
+      <div className="ring-txt"><b>{pct}%</b><span>loaded</span></div>
+    </div>
+  );
+}
+
 function Flow({ emails, loaded, remain }) {
   const scale = Math.max(emails, loaded + remain, 1);
   const pct = (v) => `${(v / scale) * 100}%`;
@@ -49,11 +62,13 @@ function Flow({ emails, loaded, remain }) {
   );
 }
 
-function Today({ label, value, tone }) {
+function Today({ label, value, prev, tone }) {
+  const diff = value !== null && prev !== null ? value - prev : null;
   return (
     <div className={`today-row ${tone}`}>
       <dt>{label}</dt>
       <dd className={value === null ? "none" : ""}>{value === null ? "Not entered" : fmt(value)}</dd>
+      {diff !== null && <div className="delta">{diff === 0 ? "Same as yesterday" : `${diff > 0 ? "+" : "−"}${fmt(Math.abs(diff))} vs yesterday`}</div>}
     </div>
   );
 }
@@ -149,6 +164,23 @@ export default function App() {
   const totals = { emails: sum(filtered, "emails"), loaded: sum(filtered, "loaded"), remain: sum(filtered, "remain") };
   const todayRow = (rows || []).find((r) => r.date === localToday());
   const todayVal = (k) => (todayRow ? todayRow[k] : null);
+  const yRow = (() => {
+    const d = new Date(); d.setDate(d.getDate() - 1);
+    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return (rows || []).find((r) => r.date === k);
+  })();
+  const prevVal = (k) => (yRow ? yRow[k] : null);
+  const rate = totals.emails ? Math.min(Math.round((totals.loaded / totals.emails) * 100), 100) : 0;
+  const [active, setActive] = useState("overview");
+  useEffect(() => {
+    const ids = ["overview", "months", "days"];
+    const io = new IntersectionObserver(
+      (es) => es.forEach((e) => e.isIntersecting && setActive(e.target.id)),
+      { rootMargin: "-30% 0px -60% 0px" }
+    );
+    ids.forEach((i) => { const el = document.getElementById(i); if (el) io.observe(el); });
+    return () => io.disconnect();
+  }, [rows, filtered.length]);
   const maxMonth = Math.max(1, ...monthly.map((m) => Math.max(m.emails, m.loaded + m.remain)));
   const todayLong = new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const empty = rows !== null && filtered.length === 0;
@@ -158,6 +190,12 @@ export default function App() {
       <nav className="rail">
         <img src="/vg-logo-white.png" alt="Value Global" className="logo" />
         <div className="rail-title">Aggregate Invoice Agent</div>
+
+        <div className="rail-nav">
+          {[["overview", "Overview"], ["months", "Month by month"], ["days", "Day by day"]].map(([id, label]) => (
+            <a key={id} href={`#${id}`} className={active === id ? "on" : ""}>{label}</a>
+          ))}
+        </div>
 
         <div className="rail-group">
           <div className="rail-h">Date range</div>
@@ -192,28 +230,31 @@ export default function App() {
           </section>
         ) : (
           <>
-            <section className="story">
+            <section className="story" id="overview">
+              <div className="story-row">
               <p className="lede">
                 Of <b>{fmt(totals.emails)}</b> invoice emails, <b>{fmt(totals.loaded)}</b> are loaded to QuickBooks
                 and <b className="r">{fmt(totals.remain)}</b> remain.
               </p>
+              <Ring pct={rate} />
+              </div>
               <Flow {...totals} />
             </section>
 
             <section className="today">
               <h2>Today</h2>
               <dl>
-                <Today label="Emails from Outlook" value={todayVal("emails")} tone="blue" />
-                <Today label="Loaded to QB" value={todayVal("loaded")} tone="navy" />
-                <Today label="Remain" value={todayVal("remain")} tone="red" />
+                <Today label="Emails from Outlook" value={todayVal("emails")} prev={prevVal("emails")} tone="blue" />
+                <Today label="Loaded to QB" value={todayVal("loaded")} prev={prevVal("loaded")} tone="navy" />
+                <Today label="Remain" value={todayVal("remain")} prev={prevVal("remain")} tone="red" />
               </dl>
             </section>
 
-            <section className="ledger">
+            <section className="ledger" id="months">
               <h2>Month by month</h2>
               <table>
                 <thead>
-                  <tr><th>Month</th><th className="num">Emails</th><th className="num">Loaded</th><th className="num">Remain</th><th className="bars-h">Loaded and remain against emails</th></tr>
+                  <tr><th>Month</th><th className="num">Emails</th><th className="num">Loaded</th><th className="num">Remain</th><th className="num">Loaded %</th><th className="bars-h">Loaded and remain against emails</th></tr>
                 </thead>
                 <tbody>
                   {monthly.map((m) => (
@@ -222,6 +263,7 @@ export default function App() {
                       <td className="num">{fmt(m.emails)}</td>
                       <td className="num">{fmt(m.loaded)}</td>
                       <td className="num r">{fmt(m.remain)}</td>
+                      <td className="num pct">{m.emails ? Math.min(Math.round((m.loaded / m.emails) * 100), 100) : 0}%</td>
                       <td>
                         <div className="track" style={{ width: `${(m.emails / maxMonth) * 100}%` }}>
                           <i className="seg loaded" style={{ width: `${m.emails ? Math.min((m.loaded / m.emails) * 100, 100) : 0}%` }} />
@@ -232,12 +274,12 @@ export default function App() {
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr><td>Total</td><td className="num">{fmt(totals.emails)}</td><td className="num">{fmt(totals.loaded)}</td><td className="num">{fmt(totals.remain)}</td><td /></tr>
+                  <tr><td>Total</td><td className="num">{fmt(totals.emails)}</td><td className="num">{fmt(totals.loaded)}</td><td className="num">{fmt(totals.remain)}</td><td className="num">{rate}%</td><td /></tr>
                 </tfoot>
               </table>
             </section>
 
-            <section className="daily">
+            <section className="daily" id="days">
               <h2>Day by day</h2>
               <div className="scroll">
                 <table>
