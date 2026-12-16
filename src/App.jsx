@@ -46,23 +46,17 @@ const dayLabel = (iso) => {
 
 async function downloadDailyXlsx(monthKey, byDate) {
   const { default: writeExcelFile } = await import("write-excel-file/browser");
-  const head = ["Date", "Emails from Outlook", "Invoices loaded to QB", "Remain"].map((value, i) => ({
+  const head = ["Date", "Emails", "Loaded to QB", "Remain"].map((value, i) => ({
     value, fontWeight: "bold", textColor: "#FFFFFF", backgroundColor: "#1A2B4A", align: i ? "right" : "left",
   }));
-  const num = (value, bold) => ({ value, type: Number, format: "#,##0", align: "right", fontWeight: bold ? "bold" : undefined });
-  const days = daysOfMonth(monthKey);
-  const entered = days.map((d) => byDate[d]).filter(Boolean);
-  const body = days.map((d) => {
+  const num = (value) => ({ value, type: Number, format: "#,##0", align: "right" });
+  // Same rows as the Daily detail table: entered days only, newest first.
+  const body = [...daysOfMonth(monthKey)].reverse().filter((d) => byDate[d]).map((d) => {
     const r = byDate[d];
-    return [{ value: dayLabel(d), type: String }, ...(r ? [num(r.emails), num(r.loaded), num(r.remain)] : [null, null, null])];
+    return [{ value: d, type: String }, num(r.emails), num(r.loaded), num(r.remain)];
   });
-  const total = [
-    { value: `Total (${entered.length} of ${days.length} days entered; Remain = closing balance)`, type: String, fontWeight: "bold", backgroundColor: "#F2F4F7" },
-    ...["emails", "loaded"].map((k) => ({ ...num(sum(entered, k), true), backgroundColor: "#F2F4F7" })),
-    { ...num(closing(entered), true), backgroundColor: "#F2F4F7" },
-  ];
-  await writeExcelFile([head, ...body, total], {
-    columns: [{ width: 62 }, { width: 22 }, { width: 24 }, { width: 14 }],
+  await writeExcelFile([head, ...body], {
+    columns: [{ width: 14 }, { width: 12 }, { width: 16 }, { width: 12 }],
   }).toFile(`VG_Invoice_Daily_Counts_${monthKey}.xlsx`);
 }
 
