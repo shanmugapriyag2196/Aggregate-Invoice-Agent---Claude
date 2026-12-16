@@ -31,44 +31,16 @@ async function downloadMonthlyXlsx(months) {
   }).toFile(`VG_Invoice_Monthly_Counts_${localToday()}.xlsx`);
 }
 
-function Ring({ pct }) {
-  const r = 52, c = 2 * Math.PI * r;
+function Kpi({ label, value, sub, tone, today }) {
   return (
-    <div className="ring" role="img" aria-label={`${pct}% of emails loaded`}>
-      <svg viewBox="0 0 120 120">
-        <circle cx="60" cy="60" r={r} className="ring-bg" />
-        <circle cx="60" cy="60" r={r} className="ring-fg" strokeDasharray={c} strokeDashoffset={c * (1 - pct / 100)} style={{ "--full": c }} transform="rotate(-90 60 60)" />
-      </svg>
-      <div className="ring-txt"><b>{pct}%</b><span>loaded</span></div>
-    </div>
-  );
-}
-
-function Flow({ emails, loaded, remain }) {
-  const scale = Math.max(emails, loaded + remain, 1);
-  const pct = (v) => `${(v / scale) * 100}%`;
-  return (
-    <div className="flow" role="img" aria-label={`${loaded} loaded and ${remain} remaining of ${emails} emails`}>
-      <div className="flow-bar">
-        <i className="seg loaded" style={{ width: pct(loaded) }} title={`Loaded to QB: ${fmt(loaded)}`} />
-        <i className="seg remain" style={{ width: pct(remain) }} title={`Remain: ${fmt(remain)}`} />
+    <div className={`kpi ${tone}`}>
+      <div className="kpi-label">{label}</div>
+      <div className="kpi-value">{fmt(value)}</div>
+      <div className="kpi-sub">{sub}</div>
+      <div className="kpi-today">
+        <span>Today</span>
+        <strong className={today === null ? "none" : ""}>{today === null ? "Not entered" : fmt(today)}</strong>
       </div>
-      <div className="flow-key">
-        <span><i className="sw loaded" />Loaded to QB</span>
-        <span><i className="sw remain" />Remain</span>
-        <span className="flow-total">Emails from Outlook: {fmt(emails)}</span>
-      </div>
-    </div>
-  );
-}
-
-function Today({ label, value, prev, tone }) {
-  const diff = value !== null && prev !== null ? value - prev : null;
-  return (
-    <div className={`today-row ${tone}`}>
-      <dt>{label}</dt>
-      <dd className={value === null ? "none" : ""}>{value === null ? "Not entered" : fmt(value)}</dd>
-      {diff !== null && <div className="delta">{diff === 0 ? "Same as yesterday" : `${diff > 0 ? "+" : "−"}${fmt(Math.abs(diff))} vs yesterday`}</div>}
     </div>
   );
 }
@@ -164,12 +136,6 @@ export default function App() {
   const totals = { emails: sum(filtered, "emails"), loaded: sum(filtered, "loaded"), remain: sum(filtered, "remain") };
   const todayRow = (rows || []).find((r) => r.date === localToday());
   const todayVal = (k) => (todayRow ? todayRow[k] : null);
-  const yRow = (() => {
-    const d = new Date(); d.setDate(d.getDate() - 1);
-    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    return (rows || []).find((r) => r.date === k);
-  })();
-  const prevVal = (k) => (yRow ? yRow[k] : null);
   const rate = totals.emails ? Math.min(Math.round((totals.loaded / totals.emails) * 100), 100) : 0;
   const [active, setActive] = useState("overview");
   useEffect(() => {
@@ -182,7 +148,6 @@ export default function App() {
     return () => io.disconnect();
   }, [rows, filtered.length]);
   const maxMonth = Math.max(1, ...monthly.map((m) => Math.max(m.emails, m.loaded + m.remain)));
-  const todayLong = new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const empty = rows !== null && filtered.length === 0;
 
   return (
@@ -213,11 +178,6 @@ export default function App() {
       </nav>
 
       <main className="main">
-        <header className="top">
-          <h1>Invoice processing</h1>
-          <span className="date">{todayLong}</span>
-        </header>
-
         {error && <div className="banner">Could not load data: {error}. Check the Airtable settings in Vercel.</div>}
 
         {rows === null ? (
@@ -230,24 +190,10 @@ export default function App() {
           </section>
         ) : (
           <>
-            <section className="story" id="overview">
-              <div className="story-row">
-              <p className="lede">
-                Of <b>{fmt(totals.emails)}</b> invoice emails, <b>{fmt(totals.loaded)}</b> are loaded to QuickBooks
-                and <b className="r">{fmt(totals.remain)}</b> remain.
-              </p>
-              <Ring pct={rate} />
-              </div>
-              <Flow {...totals} />
-            </section>
-
-            <section className="today">
-              <h2>Today</h2>
-              <dl>
-                <Today label="Emails from Outlook" value={todayVal("emails")} prev={prevVal("emails")} tone="blue" />
-                <Today label="Loaded to QB" value={todayVal("loaded")} prev={prevVal("loaded")} tone="navy" />
-                <Today label="Remain" value={todayVal("remain")} prev={prevVal("remain")} tone="red" />
-              </dl>
+            <section className="kpis" id="overview">
+              <Kpi tone="blue" label="Emails from Outlook" value={totals.emails} sub="Invoice emails received" today={todayVal("emails")} />
+              <Kpi tone="navy" label="Invoices loaded to QB" value={totals.loaded} sub={`${rate}% of emails loaded`} today={todayVal("loaded")} />
+              <Kpi tone="red" label="Remain" value={totals.remain} sub="Emails not yet loaded to QuickBooks" today={todayVal("remain")} />
             </section>
 
             <section className="ledger" id="months">
