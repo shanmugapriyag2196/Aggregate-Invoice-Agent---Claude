@@ -31,77 +31,45 @@ async function downloadMonthlyXlsx(months) {
   }).toFile(`VG_Invoice_Monthly_Counts_${localToday()}.xlsx`);
 }
 
-const Icon = {
-  mail: <path d="M3 6h18v12H3z M3 7l9 6 9-6" />,
-  check: <path d="M4 12.5l5 5L20 6.5" />,
-  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
-};
-function Ico({ name }) {
+function Flow({ emails, loaded, remain }) {
+  const scale = Math.max(emails, loaded + remain, 1);
+  const pct = (v) => `${(v / scale) * 100}%`;
   return (
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {Icon[name]}
-    </svg>
-  );
-}
-
-function Kpi({ label, icon, value, sub, tone, today, bar }) {
-  return (
-    <div className={`kpi ${tone}`}>
-      <div className="kpi-top">
-        <span className="kpi-icon"><Ico name={icon} /></span>
-        <span className="kpi-label">{label}</span>
+    <div className="flow" role="img" aria-label={`${loaded} loaded and ${remain} remaining of ${emails} emails`}>
+      <div className="flow-bar">
+        <i className="seg loaded" style={{ width: pct(loaded) }} title={`Loaded to QB: ${fmt(loaded)}`} />
+        <i className="seg remain" style={{ width: pct(remain) }} title={`Remain: ${fmt(remain)}`} />
       </div>
-      <div className="kpi-value">{fmt(value)}</div>
-      <div className="kpi-sub">{sub}</div>
-      {bar !== undefined && <div className="bar"><i style={{ width: `${bar}%` }} /></div>}
-      <div className="kpi-today">
-        <span>Today</span>
-        <strong>{today === null ? "Not entered" : fmt(today)}</strong>
+      <div className="flow-key">
+        <span><i className="sw loaded" />Loaded to QB</span>
+        <span><i className="sw remain" />Remain</span>
+        <span className="flow-total">Emails from Outlook: {fmt(emails)}</span>
       </div>
     </div>
   );
 }
 
-function MonthlyChart({ months }) {
-  const max = Math.max(1, ...months.flatMap((m) => [m.emails, m.loaded, m.remain]));
-  const W = 720, H = 280, pad = { l: 42, r: 8, t: 12, b: 30 };
-  const gw = (W - pad.l - pad.r) / Math.max(months.length, 1);
-  const bw = Math.min(22, (gw - 14) / 3);
-  const series = [["emails", "var(--blue)"], ["loaded", "var(--navy)"], ["remain", "var(--red)"]];
-  const y = (v) => pad.t + (H - pad.t - pad.b) * (1 - v / max);
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(max * t));
+function Today({ label, value, tone }) {
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Monthly invoice counts" className="chart">
-      {ticks.map((t) => (
-        <g key={t}>
-          <line x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} stroke="var(--separator)" strokeDasharray={t ? "3 4" : ""} />
-          <text x={pad.l - 8} y={y(t) + 4} textAnchor="end" className="axis">{fmt(t)}</text>
-        </g>
-      ))}
-      {months.map((m, i) => {
-        const x0 = pad.l + i * gw + (gw - bw * 3 - 8) / 2;
-        return (
-          <g key={m.key}>
-            {series.map(([k, c], j) => (
-              <rect key={k} x={x0 + j * (bw + 4)} y={y(m[k])} width={bw} height={Math.max(y(0) - y(m[k]), 0)} fill={c} rx="4" className="barrect">
-                <title>{`${monthLabel(m.key)} · ${k === "loaded" ? "Loaded to QB" : k === "emails" ? "Emails" : "Remain"}: ${m[k]}`}</title>
-              </rect>
-            ))}
-            <text x={pad.l + i * gw + gw / 2} y={H - 10} textAnchor="middle" className="axis">
-              {MONTHS[Number(m.key.slice(5)) - 1]}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
+    <div className={`today-row ${tone}`}>
+      <dt>{label}</dt>
+      <dd className={value === null ? "none" : ""}>{value === null ? "Not entered" : fmt(value)}</dd>
+    </div>
   );
 }
 
-function EntryForm({ onSaved }) {
+function EntryDrawer({ open, onClose, onSaved }) {
   const [f, setF] = useState({ date: localToday(), emails: "", loaded: "", remain: "", password: "" });
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -114,7 +82,7 @@ function EntryForm({ onSaved }) {
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || "Save failed");
-      setMsg({ ok: true, text: j.updated ? "Updated the existing entry for this date." : "Saved." });
+      setMsg({ ok: true, text: j.updated ? "Counts updated for this date." : "Counts saved." });
       setF({ ...f, emails: "", loaded: "", remain: "" });
       onSaved();
     } catch (err) {
@@ -124,17 +92,25 @@ function EntryForm({ onSaved }) {
   };
 
   return (
-    <form className="panel entry" onSubmit={submit}>
-      <h2>Add daily counts</h2>
-      <p className="muted small">Saving a date that already exists replaces its three counts.</p>
-      <label>Date<input type="date" required value={f.date} onChange={set("date")} /></label>
-      <label>Emails from Outlook<input type="number" min="0" step="1" required value={f.emails} onChange={set("emails")} /></label>
-      <label>Invoices loaded to QB<input type="number" min="0" step="1" required value={f.loaded} onChange={set("loaded")} /></label>
-      <label>Remain<input type="number" min="0" step="1" required value={f.remain} onChange={set("remain")} /></label>
-      <label>Entry password<input type="password" required autoComplete="off" value={f.password} onChange={set("password")} /></label>
-      <button type="submit" className="primary" disabled={busy}>{busy ? "Saving…" : "Save counts"}</button>
-      {msg && <p className={msg.ok ? "ok" : "bad"}>{msg.text}</p>}
-    </form>
+    <>
+      <div className={`scrim ${open ? "on" : ""}`} onClick={onClose} />
+      <aside className={`drawer ${open ? "on" : ""}`} aria-hidden={!open} aria-label="Add daily counts">
+        <form onSubmit={submit}>
+          <div className="drawer-head">
+            <h2>Add daily counts</h2>
+            <button type="button" className="x" onClick={onClose} aria-label="Close">×</button>
+          </div>
+          <p className="hint">Saving a date that already has counts replaces them.</p>
+          <label>Date<input type="date" required value={f.date} onChange={set("date")} /></label>
+          <label>Emails from Outlook<input type="number" min="0" step="1" required value={f.emails} onChange={set("emails")} /></label>
+          <label>Invoices loaded to QB<input type="number" min="0" step="1" required value={f.loaded} onChange={set("loaded")} /></label>
+          <label>Remain<input type="number" min="0" step="1" required value={f.remain} onChange={set("remain")} /></label>
+          <label>Entry password<input type="password" required autoComplete="off" value={f.password} onChange={set("password")} /></label>
+          <button type="submit" className="save" disabled={busy}>{busy ? "Saving…" : "Save counts"}</button>
+          {msg && <p className={msg.ok ? "ok" : "bad"} role="status">{msg.text}</p>}
+        </form>
+      </aside>
+    </>
   );
 }
 
@@ -143,6 +119,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [open, setOpen] = useState(false);
 
   const load = () =>
     fetch("/api/data")
@@ -172,113 +149,119 @@ export default function App() {
   const totals = { emails: sum(filtered, "emails"), loaded: sum(filtered, "loaded"), remain: sum(filtered, "remain") };
   const todayRow = (rows || []).find((r) => r.date === localToday());
   const todayVal = (k) => (todayRow ? todayRow[k] : null);
-  const rate = totals.emails ? Math.min(Math.round((totals.loaded / totals.emails) * 100), 100) : 0;
+  const maxMonth = Math.max(1, ...monthly.map((m) => Math.max(m.emails, m.loaded + m.remain)));
   const todayLong = new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  const empty = rows !== null && filtered.length === 0;
 
   return (
-    <div className="shell">
-      <header className="hero">
-        <div className="hero-in">
-          <img src="/vg-logo-white.png" alt="Value Global" className="logo" />
-          <div className="hero-title">
-            <span className="eyebrow">AGGREGATE INVOICE AGENT</span>
-            <h1>Invoice Processing Dashboard</h1>
-          </div>
-          <div className="hero-date">{todayLong}</div>
+    <div className="app">
+      <nav className="rail">
+        <img src="/vg-logo-white.png" alt="Value Global" className="logo" />
+        <div className="rail-title">Aggregate Invoice Agent</div>
+
+        <div className="rail-group">
+          <div className="rail-h">Date range</div>
+          <label>From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label>To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          {(from || to) && <button className="link" onClick={() => { setFrom(""); setTo(""); }}>Clear dates</button>}
         </div>
-      </header>
 
-      <main className="page">
-        {error && <div className="banner err">Could not load data: {error}</div>}
+        <div className="rail-actions">
+          <button className="add" onClick={() => setOpen(true)}>Add counts</button>
+          <button className="dl" disabled={!monthly.length} onClick={() => downloadMonthlyXlsx(monthly)}>Download Excel</button>
+        </div>
 
-        <section className="toolbar">
-          <div className="range">
-            <label>From <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-            <label>To <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-            {(from || to) && <button className="ghost" onClick={() => { setFrom(""); setTo(""); }}>Clear</button>}
-          </div>
-          <span className="muted small">KPI totals follow this range. Today is always the current date.</span>
-        </section>
+        <div className="rail-foot">Prepared by Value Global<br />www.valueglobal.net</div>
+      </nav>
+
+      <main className="main">
+        <header className="top">
+          <h1>Invoice processing</h1>
+          <span className="date">{todayLong}</span>
+        </header>
+
+        {error && <div className="banner">Could not load data: {error}. Check the Airtable settings in Vercel.</div>}
 
         {rows === null ? (
           <p className="muted">Loading…</p>
+        ) : empty ? (
+          <section className="blank">
+            <h2>No counts yet</h2>
+            <p>Add the first day to start the monthly totals.</p>
+            <button className="add solid" onClick={() => setOpen(true)}>Add counts</button>
+          </section>
         ) : (
           <>
-            <section className="kpis">
-              <Kpi tone="blue" icon="mail" label="Emails from Outlook" value={totals.emails} sub="Invoice emails received" today={todayVal("emails")} />
-              <Kpi tone="navy" icon="check" label="Loaded to QB" value={totals.loaded} sub={`${rate}% of emails loaded`} bar={rate} today={todayVal("loaded")} />
-              <Kpi tone="red" icon="clock" label="Remain" value={totals.remain} sub="Not yet loaded to QuickBooks" today={todayVal("remain")} />
+            <section className="story">
+              <p className="lede">
+                Of <b>{fmt(totals.emails)}</b> invoice emails, <b>{fmt(totals.loaded)}</b> are loaded to QuickBooks
+                and <b className="r">{fmt(totals.remain)}</b> remain.
+              </p>
+              <Flow {...totals} />
             </section>
 
-            <section className="grid">
-              <div className="panel">
-                <div className="panel-head">
-                  <div>
-                    <h2>Monthly invoice counts</h2>
-                    <div className="legend">
-                      <span><i style={{ background: "var(--blue)" }} />Emails</span>
-                      <span><i style={{ background: "var(--navy)" }} />Loaded to QB</span>
-                      <span><i style={{ background: "var(--red)" }} />Remain</span>
-                    </div>
-                  </div>
-                  <button className="ghost" disabled={!monthly.length} onClick={() => downloadMonthlyXlsx(monthly)}>Download Excel</button>
-                </div>
-                {monthly.length ? <MonthlyChart months={monthly} /> : <p className="muted empty">No entries yet. Add the first day using the form.</p>}
-              </div>
-              <EntryForm onSaved={load} />
+            <section className="today">
+              <h2>Today</h2>
+              <dl>
+                <Today label="Emails from Outlook" value={todayVal("emails")} tone="blue" />
+                <Today label="Loaded to QB" value={todayVal("loaded")} tone="navy" />
+                <Today label="Remain" value={todayVal("remain")} tone="red" />
+              </dl>
             </section>
 
-            <section className="grid2">
-              <div className="panel">
-                <h2>Monthly summary</h2>
+            <section className="ledger">
+              <h2>Month by month</h2>
+              <table>
+                <thead>
+                  <tr><th>Month</th><th className="num">Emails</th><th className="num">Loaded</th><th className="num">Remain</th><th className="bars-h">Loaded and remain against emails</th></tr>
+                </thead>
+                <tbody>
+                  {monthly.map((m) => (
+                    <tr key={m.key}>
+                      <td className="mo">{monthLabel(m.key)}</td>
+                      <td className="num">{fmt(m.emails)}</td>
+                      <td className="num">{fmt(m.loaded)}</td>
+                      <td className="num r">{fmt(m.remain)}</td>
+                      <td>
+                        <div className="track" style={{ width: `${(m.emails / maxMonth) * 100}%` }}>
+                          <i className="seg loaded" style={{ width: `${m.emails ? Math.min((m.loaded / m.emails) * 100, 100) : 0}%` }} />
+                          <i className="seg remain" style={{ width: `${m.emails ? Math.min((m.remain / m.emails) * 100, 100) : 0}%` }} />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr><td>Total</td><td className="num">{fmt(totals.emails)}</td><td className="num">{fmt(totals.loaded)}</td><td className="num">{fmt(totals.remain)}</td><td /></tr>
+                </tfoot>
+              </table>
+            </section>
+
+            <section className="daily">
+              <h2>Day by day</h2>
+              <div className="scroll">
                 <table>
                   <thead>
-                    <tr><th>Month</th><th className="num">Emails</th><th className="num">Loaded</th><th className="num">Remain</th></tr>
+                    <tr><th>Date</th><th className="num">Emails</th><th className="num">Loaded</th><th className="num">Remain</th></tr>
                   </thead>
                   <tbody>
-                    {monthly.map((m) => (
-                      <tr key={m.key}>
-                        <td>{monthLabel(m.key)}</td>
-                        <td className="num">{fmt(m.emails)}</td>
-                        <td className="num">{fmt(m.loaded)}</td>
-                        <td className="num">{fmt(m.remain)}</td>
+                    {[...filtered].reverse().map((r) => (
+                      <tr key={r.date} className={r.date === localToday() ? "is-today" : ""}>
+                        <td>{r.date}</td>
+                        <td className="num">{fmt(r.emails)}</td>
+                        <td className="num">{fmt(r.loaded)}</td>
+                        <td className="num r">{fmt(r.remain)}</td>
                       </tr>
                     ))}
                   </tbody>
-                  {monthly.length > 0 && (
-                    <tfoot>
-                      <tr><td>Total</td><td className="num">{fmt(totals.emails)}</td><td className="num">{fmt(totals.loaded)}</td><td className="num">{fmt(totals.remain)}</td></tr>
-                    </tfoot>
-                  )}
                 </table>
-              </div>
-
-              <div className="panel">
-                <h2>Daily detail</h2>
-                <div className="scroll">
-                  <table>
-                    <thead>
-                      <tr><th>Date</th><th className="num">Emails</th><th className="num">Loaded</th><th className="num">Remain</th></tr>
-                    </thead>
-                    <tbody>
-                      {[...filtered].reverse().map((r) => (
-                        <tr key={r.date} className={r.date === localToday() ? "is-today" : ""}>
-                          <td>{r.date}</td>
-                          <td className="num">{fmt(r.emails)}</td>
-                          <td className="num">{fmt(r.loaded)}</td>
-                          <td className="num">{fmt(r.remain)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
               </div>
             </section>
           </>
         )}
       </main>
 
-      <footer>Prepared by Value Global · www.valueglobal.net</footer>
+      <EntryDrawer open={open} onClose={() => setOpen(false)} onSaved={load} />
     </div>
   );
 }
