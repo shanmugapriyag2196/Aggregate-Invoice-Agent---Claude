@@ -66,16 +66,18 @@ async function downloadDailyXlsx(monthKey, byDate) {
   }).toFile(`VG_Invoice_Daily_Counts_${monthKey}.xlsx`);
 }
 
-function Kpi({ label, value, sub, tone, today }) {
+function Kpi({ label, value, sub, tone, today, hideToday, none }) {
   return (
     <div className={`kpi ${tone}`}>
       <div className="kpi-label">{label}</div>
-      <div className="kpi-value">{fmt(value)}</div>
+      <div className={`kpi-value ${none ? "dim" : ""}`}>{none ? "–" : fmt(value)}</div>
       <div className="kpi-sub">{sub}</div>
-      <div className="kpi-today">
-        <span>Today</span>
-        <strong className={today === null ? "none" : ""}>{today === null ? "Not entered" : fmt(today)}</strong>
-      </div>
+      {!hideToday && (
+        <div className="kpi-today">
+          <span>Today</span>
+          <strong className={today === null ? "none" : ""}>{today === null ? "Not entered" : fmt(today)}</strong>
+        </div>
+      )}
     </div>
   );
 }
@@ -113,20 +115,11 @@ function MonthlyChart({ months }) {
   );
 }
 
-function EntryForm({ onSaved, rows }) {
+function EntryForm({ onSaved }) {
   const [f, setF] = useState({ date: localToday(), emails: "", loaded: "", remain: "", password: "" });
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [touched, setTouched] = useState(false);
-  const set = (k) => (e) => { if (k === "remain") setTouched(true); setF({ ...f, [k]: e.target.value }); };
-  const prev = useMemo(
-    () => (rows || []).filter((r) => r.date < f.date).sort((a, b) => b.date.localeCompare(a.date))[0],
-    [rows, f.date]
-  );
-  const calc = f.emails !== "" && f.loaded !== "" ? (prev ? prev.remain : 0) + Number(f.emails) - Number(f.loaded) : null;
-  useEffect(() => {
-    if (!touched && calc !== null) setF((x) => ({ ...x, remain: String(calc) }));
-  }, [calc, touched]);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   const submit = async (e) => {
     e.preventDefault();
@@ -141,7 +134,6 @@ function EntryForm({ onSaved, rows }) {
       if (!r.ok) throw new Error(j.error || "Save failed");
       setMsg({ ok: true, text: j.updated ? "Counts updated for this date." : "Counts saved." });
       setF({ ...f, emails: "", loaded: "", remain: "" });
-      setTouched(false);
       onSaved();
     } catch (err) {
       setMsg({ ok: false, text: err.message });
@@ -156,9 +148,7 @@ function EntryForm({ onSaved, rows }) {
       <label>Date<input id="f-date" type="date" required value={f.date} onChange={set("date")} /></label>
       <label>Emails from Outlook<input type="number" min="0" step="1" required value={f.emails} onChange={set("emails")} /></label>
       <label>Invoices loaded to QB<input type="number" min="0" step="1" required value={f.loaded} onChange={set("loaded")} /></label>
-      <label>Remain<input type="number" min="0" step="1" required value={f.remain} onChange={set("remain")} />
-        <span className="calc">{prev ? `Balance on ${prev.date} was ${fmt(prev.remain)}.` : "No earlier entry, so the balance starts at 0."} Remain = previous balance + emails − loaded. You can edit it.</span>
-      </label>
+      <label>Remain<input type="number" min="0" step="1" required value={f.remain} onChange={set("remain")} /></label>
       <label>Entry password<input type="password" required autoComplete="off" value={f.password} onChange={set("password")} /></label>
       <button type="submit" className="save" disabled={busy}>{busy ? "Saving…" : "Save counts"}</button>
       {msg && <p className={msg.ok ? "ok" : "bad"} role="status">{msg.text}</p>}
@@ -259,7 +249,7 @@ export default function App() {
             <section className="kpis" id="overview">
               <Kpi tone="blue" label="Emails from Outlook" value={totals.emails} sub="Invoice emails received" today={todayVal("emails")} />
               <Kpi tone="navy" label="Invoices loaded to QB" value={totals.loaded} sub={`${rate}% of emails loaded`} today={todayVal("loaded")} />
-              <Kpi tone="red" label="Remain" value={totals.remain} sub={filtered.length ? `Balance as of ${dayLabel(lastDate).slice(0, 11)}` : "Emails not yet loaded to QuickBooks"} today={todayVal("remain")} />
+              <Kpi tone="red" label="Remain" value={todayVal("remain") ?? 0} none={todayVal("remain") === null} hideToday sub={todayVal("remain") === null ? "Not entered for today" : "Today's remain count"} />
             </section>
 
             <section className="split" id="months">
@@ -304,7 +294,7 @@ export default function App() {
                   </table>
                 )}
               </div>
-              <EntryForm onSaved={load} rows={rows} />
+              <EntryForm onSaved={load} />
             </section>
 
             <section className="panel daily" id="days">
