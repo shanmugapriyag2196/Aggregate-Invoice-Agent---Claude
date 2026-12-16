@@ -84,3 +84,17 @@ footer { text-align: center; color: var(--steel); font-size: 12px; padding: 8px 
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
 @media (max-width: 1000px) { .split { grid-template-columns: 1fr; } .tools { margin-left: 0; width: 100%; } }
 @media (max-width: 720px) { .kpis { grid-template-columns: 1fr; } .brand { display: none; } .nav { width: 100%; margin: 0; overflow-x: auto; } }
+
+/* compact cards */
+.kpis { gap: 14px; margin-bottom: 16px; }
+.kpi { padding: 12px 16px 10px; border-top-width: 3px; border-radius: 8px; }
+.kpi-label { font-size: 11px; }
+.kpi-value { font-size: 32px; margin: 4px 0 0; }
+.kpi-sub { font-size: 12px; min-height: 16px; }
+.kpi-today { margin-top: 8px; padding-top: 8px; }
+.kpi-today span { font-size: 11px; }
+.kpi-today strong { font-size: 20px; }
+.kpi-today strong.none { font-size: 13px; }
+.day-tools { display: flex; gap: 10px; align-items: center; }
+.day-tools select { padding: 7px 10px; border: 1px solid var(--rule); border-radius: 6px; background: #fff; color: var(--charcoal); }
+.daily { margin-bottom: 20px; }

@@ -31,6 +31,37 @@ async function downloadMonthlyXlsx(months) {
   }).toFile(`VG_Invoice_Monthly_Counts_${localToday()}.xlsx`);
 }
 
+const daysOfMonth = (key) => {
+  const [y, m] = key.split("-").map(Number);
+  const n = new Date(y, m, 0).getDate();
+  return Array.from({ length: n }, (_, i) => `${key}-${String(i + 1).padStart(2, "0")}`);
+};
+const dayLabel = (iso) => {
+  const d = new Date(`${iso}T00:00:00`);
+  return `${iso.slice(8)} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${d.toLocaleDateString("en-US", { weekday: "short" })}`;
+};
+
+async function downloadDailyXlsx(monthKey, byDate) {
+  const { default: writeExcelFile } = await import("write-excel-file/browser");
+  const head = ["Date", "Emails from Outlook", "Invoices loaded to QB", "Remain"].map((value, i) => ({
+    value, fontWeight: "bold", textColor: "#FFFFFF", backgroundColor: "#1A2B4A", align: i ? "right" : "left",
+  }));
+  const num = (value, bold) => ({ value, type: Number, format: "#,##0", align: "right", fontWeight: bold ? "bold" : undefined });
+  const days = daysOfMonth(monthKey);
+  const entered = days.map((d) => byDate[d]).filter(Boolean);
+  const body = days.map((d) => {
+    const r = byDate[d];
+    return [{ value: dayLabel(d), type: String }, ...(r ? [num(r.emails), num(r.loaded), num(r.remain)] : [null, null, null])];
+  });
+  const total = [
+    { value: `Total (${entered.length} of ${days.length} days entered)`, type: String, fontWeight: "bold", backgroundColor: "#F2F4F7" },
+    ...["emails", "loaded", "remain"].map((k) => ({ ...num(sum(entered, k), true), backgroundColor: "#F2F4F7" })),
+  ];
+  await writeExcelFile([head, ...body, total], {
+    columns: [{ width: 34 }, { width: 22 }, { width: 24 }, { width: 14 }],
+  }).toFile(`VG_Invoice_Daily_Counts_${monthKey}.xlsx`);
+}
+
 function Kpi({ label, value, sub, tone, today }) {
   return (
     <div className={`kpi ${tone}`}>
@@ -126,6 +157,7 @@ export default function App() {
   const [to, setTo] = useState("");
   const [view, setView] = useState("chart");
   const [active, setActive] = useState("overview");
+  const [dayMonth, setDayMonth] = useState("");
 
   const load = () =>
     fetch("/api/data")
@@ -161,6 +193,14 @@ export default function App() {
     return () => io.disconnect();
   }, [rows]);
 
+  const monthKeys = useMemo(() => [...new Set((rows || []).map((r) => r.date.slice(0, 7)))].sort(), [rows]);
+  const selMonth = dayMonth && monthKeys.includes(dayMonth) ? dayMonth : monthKeys[monthKeys.length - 1] || "";
+  const byDate = useMemo(() => Object.fromEntries((rows || []).map((r) => [r.date, r])), [rows]);
+  const dayList = selMonth ? daysOfMonth(selMonth) : [];
+  const monthTotals = (() => {
+    const e = dayList.map((d) => byDate[d]).filter(Boolean);
+    return { n: e.length, emails: sum(e, "emails"), loaded: sum(e, "loaded"), remain: sum(e, "remain") };
+  })();
   const totals = { emails: sum(filtered, "emails"), loaded: sum(filtered, "loaded"), remain: sum(filtered, "remain") };
   const todayRow = (rows || []).find((r) => r.date === localToday());
   const todayVal = (k) => (todayRow ? todayRow[k] : null);
@@ -186,7 +226,7 @@ export default function App() {
             <label>From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
             <label>To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
             {(from || to) && <button className="link" onClick={() => { setFrom(""); setTo(""); }}>Clear</button>}
-            <button className="ghost" disabled={!monthly.length} onClick={() => downloadMonthlyXlsx(monthly)}>Download Excel</button>
+            <button className="ghost" disabled={!monthly.length} onClick={() => downloadMonthlyXlsx(monthly)}>Monthly Excel</button>
             <button className="primary" onClick={goAdd}>Add counts</button>
           </div>
         </div>
@@ -251,24 +291,42 @@ export default function App() {
             </section>
 
             <section className="panel daily" id="days">
-              <h2>Day by day</h2>
-              <div className="scroll">
-                <table>
-                  <thead>
-                    <tr><th>Date</th><th className="num">Emails</th><th className="num">Loaded</th><th className="num">Remain</th></tr>
-                  </thead>
-                  <tbody>
-                    {[...filtered].reverse().map((r) => (
-                      <tr key={r.date} className={r.date === localToday() ? "is-today" : ""}>
-                        <td>{r.date}</td>
-                        <td className="num">{fmt(r.emails)}</td>
-                        <td className="num">{fmt(r.loaded)}</td>
-                        <td className="num r">{fmt(r.remain)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="panel-head">
+                <h2>Day by day</h2>
+                <div className="day-tools">
+                  <select aria-label="Month" value={selMonth} onChange={(e) => setDayMonth(e.target.value)} disabled={!monthKeys.length}>
+                    {monthKeys.map((k) => <option key={k} value={k}>{monthLabel(k)}</option>)}
+                  </select>
+                  <button className="ghost" disabled={!selMonth} onClick={() => downloadDailyXlsx(selMonth, byDate)}>Download daily Excel</button>
+                </div>
               </div>
+              {selMonth ? (
+                <div className="scroll">
+                  <table>
+                    <thead>
+                      <tr><th>Date</th><th className="num">Emails</th><th className="num">Loaded</th><th className="num">Remain</th></tr>
+                    </thead>
+                    <tbody>
+                      {dayList.map((d) => {
+                        const r = byDate[d];
+                        return (
+                          <tr key={d} className={d === localToday() ? "is-today" : ""}>
+                            <td>{dayLabel(d)}</td>
+                            <td className="num">{r ? fmt(r.emails) : "–"}</td>
+                            <td className="num">{r ? fmt(r.loaded) : "–"}</td>
+                            <td className="num r">{r ? fmt(r.remain) : "–"}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr><td>Total · {monthTotals.n} of {dayList.length} days entered</td><td className="num">{fmt(monthTotals.emails)}</td><td className="num">{fmt(monthTotals.loaded)}</td><td className="num">{fmt(monthTotals.remain)}</td></tr>
+                    </tfoot>
+                  </table>
+                </div>
+              ) : (
+                <p className="empty">No counts yet. Use the form to add the first day.</p>
+              )}
             </section>
           </>
         )}
