@@ -44,3 +44,6 @@ footer { margin-top: 24px; color: var(--steel); font-size: 12px; text-align: cen
 .ok { color: var(--blue); font-weight: 700; margin: 8px 0 0; }
 .bad { color: var(--red); font-weight: 700; margin: 8px 0 0; }
 @media (max-width: 900px) { .entry-grid { grid-template-columns: 1fr 1fr; } }
+.card-head { display: flex; justify-content: space-between; align-items: center; }
+.dl { border: 1px solid var(--blue); color: var(--blue); background: #fff; padding: 6px 14px; border-radius: 4px; cursor: pointer; font: inherit; font-weight: 700; }
+.dl:disabled { opacity: .4; cursor: default; }

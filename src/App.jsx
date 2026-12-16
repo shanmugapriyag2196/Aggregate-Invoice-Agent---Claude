@@ -8,6 +8,18 @@ const monthLabel = (key) => {
 };
 const sum = (rows, k) => rows.reduce((a, r) => a + r[k], 0);
 
+function downloadMonthlyCsv(months) {
+  const lines = ["Month,Emails from Outlook,Invoices loaded to QB,Remain"];
+  for (const m of months) lines.push(`${monthLabel(m.key)},${m.emails},${m.loaded},${m.remain}`);
+  lines.push(`Total,${sum(months, "emails")},${sum(months, "loaded")},${sum(months, "remain")}`);
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `VG_Invoice_Monthly_Counts_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 function Kpi({ label, value, hint, tone }) {
   return (
     <div className={`kpi ${tone || ""}`}>
@@ -163,7 +175,10 @@ export default function App() {
           </section>
 
           <section className="card">
-            <h2>Monthly invoice counts</h2>
+            <div className="card-head">
+              <h2>Monthly invoice counts</h2>
+              <button className="dl" disabled={!monthly.length} onClick={() => downloadMonthlyCsv(monthly)}>Download CSV</button>
+            </div>
             <div className="legend">
               <span><i style={{ background: "var(--blue)" }} />Emails</span>
               <span><i style={{ background: "var(--navy)" }} />Loaded to QB</span>
