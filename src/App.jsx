@@ -11,6 +11,8 @@ const localToday = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 const sum = (rows, k) => rows.reduce((a, r) => a + r[k], 0);
+// Remain is a running balance (previous remain + emails - loaded), so a period's Remain is its last entered day, never a sum.
+const closing = (rows) => (rows.length ? [...rows].sort((a, b) => a.date.localeCompare(b.date))[rows.length - 1].remain : 0);
 
 async function downloadMonthlyXlsx(months) {
   const { default: writeExcelFile } = await import("write-excel-file/browser");
@@ -22,12 +24,13 @@ async function downloadMonthlyXlsx(months) {
     head,
     ...months.map((m) => [{ value: monthLabel(m.key), type: String }, num(m.emails), num(m.loaded), num(m.remain)]),
     [
-      { value: "Total", type: String, fontWeight: "bold", backgroundColor: "#F2F4F7" },
-      ...["emails", "loaded", "remain"].map((k) => ({ ...num(sum(months, k), true), backgroundColor: "#F2F4F7" })),
+      { value: "Total (Remain = closing balance)", type: String, fontWeight: "bold", backgroundColor: "#F2F4F7" },
+      ...["emails", "loaded"].map((k) => ({ ...num(sum(months, k), true), backgroundColor: "#F2F4F7" })),
+      { ...num(months.length ? months[months.length - 1].remain : 0, true), backgroundColor: "#F2F4F7" },
     ],
   ];
   await writeExcelFile(data, {
-    columns: [{ width: 16 }, { width: 22 }, { width: 24 }, { width: 14 }],
+    columns: [{ width: 34 }, { width: 22 }, { width: 24 }, { width: 14 }],
   }).toFile(`VG_Invoice_Monthly_Counts_${localToday()}.xlsx`);
 }
 
@@ -54,11 +57,12 @@ async function downloadDailyXlsx(monthKey, byDate) {
     return [{ value: dayLabel(d), type: String }, ...(r ? [num(r.emails), num(r.loaded), num(r.remain)] : [null, null, null])];
   });
   const total = [
-    { value: `Total (${entered.length} of ${days.length} days entered)`, type: String, fontWeight: "bold", backgroundColor: "#F2F4F7" },
-    ...["emails", "loaded", "remain"].map((k) => ({ ...num(sum(entered, k), true), backgroundColor: "#F2F4F7" })),
+    { value: `Total (${entered.length} of ${days.length} days entered; Remain = closing balance)`, type: String, fontWeight: "bold", backgroundColor: "#F2F4F7" },
+    ...["emails", "loaded"].map((k) => ({ ...num(sum(entered, k), true), backgroundColor: "#F2F4F7" })),
+    { ...num(closing(entered), true), backgroundColor: "#F2F4F7" },
   ];
   await writeExcelFile([head, ...body, total], {
-    columns: [{ width: 34 }, { width: 22 }, { width: 24 }, { width: 14 }],
+    columns: [{ width: 62 }, { width: 22 }, { width: 24 }, { width: 14 }],
   }).toFile(`VG_Invoice_Daily_Counts_${monthKey}.xlsx`);
 }
 
@@ -109,11 +113,20 @@ function MonthlyChart({ months }) {
   );
 }
 
-function EntryForm({ onSaved }) {
+function EntryForm({ onSaved, rows }) {
   const [f, setF] = useState({ date: localToday(), emails: "", loaded: "", remain: "", password: "" });
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const [touched, setTouched] = useState(false);
+  const set = (k) => (e) => { if (k === "remain") setTouched(true); setF({ ...f, [k]: e.target.value }); };
+  const prev = useMemo(
+    () => (rows || []).filter((r) => r.date < f.date).sort((a, b) => b.date.localeCompare(a.date))[0],
+    [rows, f.date]
+  );
+  const calc = f.emails !== "" && f.loaded !== "" ? (prev ? prev.remain : 0) + Number(f.emails) - Number(f.loaded) : null;
+  useEffect(() => {
+    if (!touched && calc !== null) setF((x) => ({ ...x, remain: String(calc) }));
+  }, [calc, touched]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -128,6 +141,7 @@ function EntryForm({ onSaved }) {
       if (!r.ok) throw new Error(j.error || "Save failed");
       setMsg({ ok: true, text: j.updated ? "Counts updated for this date." : "Counts saved." });
       setF({ ...f, emails: "", loaded: "", remain: "" });
+      setTouched(false);
       onSaved();
     } catch (err) {
       setMsg({ ok: false, text: err.message });
@@ -142,7 +156,9 @@ function EntryForm({ onSaved }) {
       <label>Date<input id="f-date" type="date" required value={f.date} onChange={set("date")} /></label>
       <label>Emails from Outlook<input type="number" min="0" step="1" required value={f.emails} onChange={set("emails")} /></label>
       <label>Invoices loaded to QB<input type="number" min="0" step="1" required value={f.loaded} onChange={set("loaded")} /></label>
-      <label>Remain<input type="number" min="0" step="1" required value={f.remain} onChange={set("remain")} /></label>
+      <label>Remain<input type="number" min="0" step="1" required value={f.remain} onChange={set("remain")} />
+        <span className="calc">{prev ? `Balance on ${prev.date} was ${fmt(prev.remain)}.` : "No earlier entry, so the balance starts at 0."} Remain = previous balance + emails − loaded. You can edit it.</span>
+      </label>
       <label>Entry password<input type="password" required autoComplete="off" value={f.password} onChange={set("password")} /></label>
       <button type="submit" className="save" disabled={busy}>{busy ? "Saving…" : "Save counts"}</button>
       {msg && <p className={msg.ok ? "ok" : "bad"} role="status">{msg.text}</p>}
@@ -174,12 +190,12 @@ export default function App() {
 
   const monthly = useMemo(() => {
     const map = {};
-    for (const r of filtered) {
+    for (const r of [...filtered].sort((a, b) => a.date.localeCompare(b.date))) {
       const key = r.date.slice(0, 7);
       map[key] ||= { key, emails: 0, loaded: 0, remain: 0 };
       map[key].emails += r.emails;
       map[key].loaded += r.loaded;
-      map[key].remain += r.remain;
+      map[key].remain = r.remain; // running balance: last entered day of the month
     }
     return Object.values(map).sort((a, b) => a.key.localeCompare(b.key));
   }, [filtered]);
@@ -199,9 +215,10 @@ export default function App() {
   const dayList = selMonth ? daysOfMonth(selMonth) : [];
   const monthTotals = (() => {
     const e = dayList.map((d) => byDate[d]).filter(Boolean);
-    return { n: e.length, emails: sum(e, "emails"), loaded: sum(e, "loaded"), remain: sum(e, "remain") };
+    return { n: e.length, emails: sum(e, "emails"), loaded: sum(e, "loaded"), remain: closing(e) };
   })();
-  const totals = { emails: sum(filtered, "emails"), loaded: sum(filtered, "loaded"), remain: sum(filtered, "remain") };
+  const lastDate = filtered.reduce((a, r) => (r.date > a ? r.date : a), "");
+  const totals = { emails: sum(filtered, "emails"), loaded: sum(filtered, "loaded"), remain: closing(filtered) };
   const todayRow = (rows || []).find((r) => r.date === localToday());
   const todayVal = (k) => (todayRow ? todayRow[k] : null);
   const rate = totals.emails ? Math.min(Math.round((totals.loaded / totals.emails) * 100), 100) : 0;
@@ -242,7 +259,7 @@ export default function App() {
             <section className="kpis" id="overview">
               <Kpi tone="blue" label="Emails from Outlook" value={totals.emails} sub="Invoice emails received" today={todayVal("emails")} />
               <Kpi tone="navy" label="Invoices loaded to QB" value={totals.loaded} sub={`${rate}% of emails loaded`} today={todayVal("loaded")} />
-              <Kpi tone="red" label="Remain" value={totals.remain} sub="Emails not yet loaded to QuickBooks" today={todayVal("remain")} />
+              <Kpi tone="red" label="Remain" value={totals.remain} sub={filtered.length ? `Balance as of ${dayLabel(lastDate).slice(0, 11)}` : "Emails not yet loaded to QuickBooks"} today={todayVal("remain")} />
             </section>
 
             <section className="split" id="months">
@@ -282,12 +299,12 @@ export default function App() {
                       ))}
                     </tbody>
                     <tfoot>
-                      <tr><td>Total</td><td className="num">{fmt(totals.emails)}</td><td className="num">{fmt(totals.loaded)}</td><td className="num">{fmt(totals.remain)}</td><td className="num">{rate}%</td></tr>
+                      <tr><td>Total (Remain: closing)</td><td className="num">{fmt(totals.emails)}</td><td className="num">{fmt(totals.loaded)}</td><td className="num">{fmt(totals.remain)}</td><td className="num">{rate}%</td></tr>
                     </tfoot>
                   </table>
                 )}
               </div>
-              <EntryForm onSaved={load} />
+              <EntryForm onSaved={load} rows={rows} />
             </section>
 
             <section className="panel daily" id="days">
@@ -320,7 +337,7 @@ export default function App() {
                       })}
                     </tbody>
                     <tfoot>
-                      <tr><td>Total · {monthTotals.n} of {dayList.length} days entered</td><td className="num">{fmt(monthTotals.emails)}</td><td className="num">{fmt(monthTotals.loaded)}</td><td className="num">{fmt(monthTotals.remain)}</td></tr>
+                      <tr><td>Total · {monthTotals.n} of {dayList.length} days (Remain: closing)</td><td className="num">{fmt(monthTotals.emails)}</td><td className="num">{fmt(monthTotals.loaded)}</td><td className="num">{fmt(monthTotals.remain)}</td></tr>
                     </tfoot>
                   </table>
                 </div>
