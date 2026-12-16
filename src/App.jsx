@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { buildSampleRows } from "./sample.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const fmt = (n) => n.toLocaleString("en-US");
@@ -54,18 +53,64 @@ function MonthlyChart({ months }) {
   );
 }
 
+function EntryForm({ onSaved, preset }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const [f, setF] = useState({ date: today, emails: "", loaded: "", remain: "", password: "" });
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setMsg(null);
+    try {
+      const r = await fetch("/api/data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(f),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "Save failed");
+      setMsg({ ok: true, text: j.updated ? "Updated the existing entry for this date." : "Saved." });
+      setF({ ...f, emails: "", loaded: "", remain: "" });
+      onSaved();
+    } catch (err) {
+      setMsg({ ok: false, text: err.message });
+    }
+    setBusy(false);
+  };
+
+  return (
+    <form className="card entry" onSubmit={submit}>
+      <h2>Add daily counts</h2>
+      <div className="entry-grid">
+        <label>Date<input type="date" required value={f.date} onChange={set("date")} /></label>
+        <label>Emails from Outlook<input type="number" min="0" step="1" required value={f.emails} onChange={set("emails")} /></label>
+        <label>Invoices loaded to QB<input type="number" min="0" step="1" required value={f.loaded} onChange={set("loaded")} /></label>
+        <label>Remain<input type="number" min="0" step="1" required value={f.remain} onChange={set("remain")} /></label>
+        <label>Entry password<input type="password" required autoComplete="off" value={f.password} onChange={set("password")} /></label>
+        <button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+      </div>
+      <p className="muted small">Saving a date that already exists replaces its three counts.</p>
+      {msg && <p className={msg.ok ? "ok" : "bad"}>{msg.text}</p>}
+    </form>
+  );
+}
+
 export default function App() {
   const [rows, setRows] = useState(null);
   const [source, setSource] = useState("loading");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
 
-  useEffect(() => {
+  const [error, setError] = useState("");
+  const load = () =>
     fetch("/api/data")
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((j) => { setRows(j.rows); setSource("airtable"); })
-      .catch(() => { setRows(buildSampleRows()); setSource("sample"); });
-  }, []);
+      .then((r) => (r.ok ? r.json() : r.json().then((j) => Promise.reject(j.error))))
+      .then((j) => { setRows(j.rows); setSource("airtable"); setError(""); })
+      .catch((e) => { setRows([]); setSource("error"); setError(typeof e === "string" ? e : "Unable to load data"); });
+
+  useEffect(() => { load(); }, []);
 
   const filtered = useMemo(
     () => (rows || []).filter((r) => (!from || r.date >= from) && (!to || r.date <= to)),
@@ -97,9 +142,9 @@ export default function App() {
         </div>
       </header>
 
-      {source === "sample" && (
-        <div className="banner">Sample data shown for layout preview. Connect Airtable to see live counts.</div>
-      )}
+      {source === "error" && <div className="banner err">Could not load data: {error}</div>}
+
+      <EntryForm onSaved={load} />
 
       <section className="filters">
         <label>From <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
@@ -124,7 +169,7 @@ export default function App() {
               <span><i style={{ background: "var(--navy)" }} />Loaded to QB</span>
               <span><i style={{ background: "var(--red)" }} />Remain</span>
             </div>
-            {monthly.length ? <MonthlyChart months={monthly} /> : <p className="muted">No data for this range.</p>}
+            {monthly.length ? <MonthlyChart months={monthly} /> : <p className="muted">No entries yet. Add the first day above.</p>}
             <table>
               <thead>
                 <tr><th>Month</th><th className="num">Emails</th><th className="num">Loaded to QB</th><th className="num">Remain</th></tr>

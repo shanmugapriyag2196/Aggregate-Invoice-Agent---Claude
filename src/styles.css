@@ -34,3 +34,13 @@ td { padding: 7px 8px; border-bottom: 1px solid var(--separator); }
 .muted { color: var(--steel); }
 footer { margin-top: 24px; color: var(--steel); font-size: 12px; text-align: center; }
 @media (max-width: 720px) { .kpis { grid-template-columns: 1fr; } .top { flex-direction: column; align-items: flex-start; } }
+.banner.err { border-left-color: var(--red); }
+.entry-grid { display: grid; grid-template-columns: repeat(5, 1fr) auto; gap: 12px; align-items: end; }
+.entry label { display: flex; flex-direction: column; font-size: 12px; color: var(--blue); font-weight: 700; gap: 4px; }
+.entry input { padding: 7px 8px; border: 1px solid var(--edge); border-radius: 4px; font: inherit; color: var(--charcoal); }
+.entry button { background: var(--navy); color: #fff; border: 0; padding: 9px 22px; border-radius: 4px; cursor: pointer; font: inherit; font-weight: 700; }
+.entry button:disabled { opacity: .6; }
+.small { font-size: 12px; margin: 10px 0 0; }
+.ok { color: var(--blue); font-weight: 700; margin: 8px 0 0; }
+.bad { color: var(--red); font-weight: 700; margin: 8px 0 0; }
+@media (max-width: 900px) { .entry-grid { grid-template-columns: 1fr 1fr; } }

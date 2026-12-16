@@ -21,8 +21,14 @@ Table name `Invoice Daily Counts` (override with `AIRTABLE_TABLE`), one row per 
 
 ## Vercel environment variables
 
-`AIRTABLE_TOKEN` (read-only scope `data.records:read` on this base), `AIRTABLE_BASE_ID`, `AIRTABLE_TABLE`.
-The token stays server-side in `api/data.js`. Without these variables the page shows labelled sample data.
+| Variable | Purpose |
+|---|---|
+| `AIRTABLE_TOKEN` | Personal access token with `data.records:read` and `data.records:write` on this base only |
+| `AIRTABLE_BASE_ID` | Base ID (starts with `app`) |
+| `AIRTABLE_TABLE` | Table name (default `Invoice Daily Counts`) |
+| `ENTRY_PASSWORD` | Password required to add or edit counts |
+
+The token stays server-side in `api/data.js`. Counts are entered in the dashboard form; saving an existing date replaces its three counts. There is no dummy data: with no entries the dashboard is empty.
 
 Invoice volumes are confidential: enable Vercel Deployment Protection (password or SSO) on the project.
 
@@ -30,5 +36,5 @@ Invoice volumes are confidential: enable Vercel Deployment Protection (password 
 
 ```
 npm install
-npm run dev
+npm run dev   # UI only; the data API needs `vercel dev` with the variables above
 ```
