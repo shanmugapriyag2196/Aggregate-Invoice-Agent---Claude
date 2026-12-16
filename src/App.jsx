@@ -8,16 +8,23 @@ const monthLabel = (key) => {
 };
 const sum = (rows, k) => rows.reduce((a, r) => a + r[k], 0);
 
-function downloadMonthlyCsv(months) {
-  const lines = ["Month,Emails from Outlook,Invoices loaded to QB,Remain"];
-  for (const m of months) lines.push(`${monthLabel(m.key)},${m.emails},${m.loaded},${m.remain}`);
-  lines.push(`Total,${sum(months, "emails")},${sum(months, "loaded")},${sum(months, "remain")}`);
-  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `VG_Invoice_Monthly_Counts_${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+async function downloadMonthlyXlsx(months) {
+  const { default: writeExcelFile } = await import("write-excel-file/browser");
+  const head = ["Month", "Emails from Outlook", "Invoices loaded to QB", "Remain"].map((value, i) => ({
+    value, fontWeight: "bold", textColor: "#FFFFFF", backgroundColor: "#1A2B4A", align: i ? "right" : "left",
+  }));
+  const num = (value, bold) => ({ value, type: Number, format: "#,##0", align: "right", fontWeight: bold ? "bold" : undefined });
+  const data = [
+    head,
+    ...months.map((m) => [{ value: monthLabel(m.key), type: String }, num(m.emails), num(m.loaded), num(m.remain)]),
+    [
+      { value: "Total", type: String, fontWeight: "bold", backgroundColor: "#F2F4F7" },
+      ...["emails", "loaded", "remain"].map((k) => ({ ...num(sum(months, k), true), backgroundColor: "#F2F4F7" })),
+    ],
+  ];
+  await writeExcelFile(data, {
+    columns: [{ width: 16 }, { width: 22 }, { width: 24 }, { width: 14 }],
+  }).toFile(`VG_Invoice_Monthly_Counts_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
 function Kpi({ label, value, hint, tone }) {
@@ -177,7 +184,7 @@ export default function App() {
           <section className="card">
             <div className="card-head">
               <h2>Monthly invoice counts</h2>
-              <button className="dl" disabled={!monthly.length} onClick={() => downloadMonthlyCsv(monthly)}>Download CSV</button>
+              <button className="dl" disabled={!monthly.length} onClick={() => downloadMonthlyXlsx(monthly)}>Download Excel</button>
             </div>
             <div className="legend">
               <span><i style={{ background: "var(--blue)" }} />Emails</span>
