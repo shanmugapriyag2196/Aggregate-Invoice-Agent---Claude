@@ -6,6 +6,10 @@ const monthLabel = (key) => {
   const [y, m] = key.split("-");
   return `${MONTHS[Number(m) - 1]} ${y}`;
 };
+const localToday = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 const sum = (rows, k) => rows.reduce((a, r) => a + r[k], 0);
 
 async function downloadMonthlyXlsx(months) {
@@ -24,15 +28,19 @@ async function downloadMonthlyXlsx(months) {
   ];
   await writeExcelFile(data, {
     columns: [{ width: 16 }, { width: 22 }, { width: 24 }, { width: 14 }],
-  }).toFile(`VG_Invoice_Monthly_Counts_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  }).toFile(`VG_Invoice_Monthly_Counts_${localToday()}.xlsx`);
 }
 
-function Kpi({ label, value, hint, tone }) {
+function Kpi({ label, value, hint, tone, today }) {
   return (
     <div className={`kpi ${tone || ""}`}>
       <div className="kpi-label">{label}</div>
       <div className="kpi-value">{fmt(value)}</div>
       <div className="kpi-hint">{hint}</div>
+      <div className="kpi-today">
+        <span>TODAY</span>
+        <strong>{today === null ? "Not entered" : fmt(today)}</strong>
+      </div>
     </div>
   );
 }
@@ -73,7 +81,7 @@ function MonthlyChart({ months }) {
 }
 
 function EntryForm({ onSaved, preset }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
   const [f, setF] = useState({ date: today, emails: "", loaded: "", remain: "", password: "" });
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -149,6 +157,8 @@ export default function App() {
   }, [filtered]);
 
   const totals = { emails: sum(filtered, "emails"), loaded: sum(filtered, "loaded"), remain: sum(filtered, "remain") };
+  const todayRow = (rows || []).find((r) => r.date === localToday());
+  const todayVal = (k) => (todayRow ? todayRow[k] : null);
   const rate = totals.emails ? Math.round((totals.loaded / totals.emails) * 100) : 0;
 
   return (
@@ -176,9 +186,9 @@ export default function App() {
       ) : (
         <>
           <section className="kpis">
-            <Kpi label="EMAILS FROM OUTLOOK" value={totals.emails} hint="Invoice emails received" />
-            <Kpi label="INVOICES LOADED TO QB" value={totals.loaded} hint={`${rate}% of emails loaded`} tone="navy" />
-            <Kpi label="REMAIN" value={totals.remain} hint="Emails not yet loaded to QuickBooks" tone="red" />
+            <Kpi label="EMAILS FROM OUTLOOK" value={totals.emails} hint="Invoice emails received" today={todayVal("emails")} />
+            <Kpi label="INVOICES LOADED TO QB" value={totals.loaded} hint={`${rate}% of emails loaded`} tone="navy" today={todayVal("loaded")} />
+            <Kpi label="REMAIN" value={totals.remain} hint="Emails not yet loaded to QuickBooks" tone="red" today={todayVal("remain")} />
           </section>
 
           <section className="card">

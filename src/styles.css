@@ -47,3 +47,6 @@ footer { margin-top: 24px; color: var(--steel); font-size: 12px; text-align: cen
 .card-head { display: flex; justify-content: space-between; align-items: center; }
 .dl { border: 1px solid var(--blue); color: var(--blue); background: #fff; padding: 6px 14px; border-radius: 4px; cursor: pointer; font: inherit; font-weight: 700; }
 .dl:disabled { opacity: .4; cursor: default; }
+.kpi-today { display: flex; justify-content: space-between; align-items: baseline; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--edge); }
+.kpi-today span { color: var(--blue); font-weight: 700; font-size: 12px; letter-spacing: .06em; }
+.kpi-today strong { font-family: Georgia, serif; color: var(--navy); font-size: 22px; }
