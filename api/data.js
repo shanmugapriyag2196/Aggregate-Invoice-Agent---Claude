@@ -14,12 +14,32 @@ const safeEqual = (a, b) => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
+// Airtable error that carries its status and message (never the token).
+class AirtableError extends Error {
+  constructor(status, type, message) {
+    super(message);
+    this.status = status;
+    this.type = type;
+  }
+}
+
 async function atFetch(cfg, path, init = {}) {
   const url = `https://api.airtable.com/v0/${cfg.base}/${encodeURIComponent(cfg.table)}${path}`;
-  return fetch(url, {
+  const r = await fetch(url, {
     ...init,
     headers: { Authorization: `Bearer ${cfg.token}`, "Content-Type": "application/json" },
   });
+  if (!r.ok) {
+    let type = "", message = "";
+    try {
+      const j = await r.json();
+      type = j?.error?.type || (typeof j?.error === "string" ? j.error : "");
+      message = j?.error?.message || "";
+    } catch { /* body was not JSON */ }
+    console.error(`Airtable ${init.method || "GET"} ${path.split("?")[0] || "/"} -> ${r.status} ${type} ${message}`);
+    throw new AirtableError(r.status, type, message);
+  }
+  return r;
 }
 
 async function listRows(cfg) {
@@ -28,9 +48,7 @@ async function listRows(cfg) {
   do {
     const q = new URLSearchParams({ pageSize: "100", "sort[0][field]": "Date", "sort[0][direction]": "asc" });
     if (offset) q.set("offset", offset);
-    const r = await atFetch(cfg, `?${q}`);
-    if (!r.ok) throw new Error(`Airtable ${r.status}`);
-    const json = await r.json();
+    const json = await (await atFetch(cfg, `?${q}`)).json();
     for (const rec of json.records) {
       const f = rec.fields;
       if (!f.Date) continue;
@@ -44,6 +62,16 @@ async function listRows(cfg) {
     offset = json.offset;
   } while (offset);
   return rows;
+}
+
+// Plain-language reason for a failed save, shown only after the entry password is accepted.
+function explain(e) {
+  if (!(e instanceof AirtableError)) return "Unable to reach Airtable";
+  if (e.status === 401) return "Airtable rejected the token. Check AIRTABLE_TOKEN in Vercel.";
+  if (e.status === 403) return "The Airtable token cannot write to this base. Add data.records:write and this base to the token.";
+  if (e.status === 404) return "Airtable could not find the base or table. Check AIRTABLE_BASE_ID and AIRTABLE_TABLE in Vercel.";
+  if (e.status === 422) return `Airtable rejected the row: ${e.message || e.type}. Check the field names and types in the table.`;
+  return `Airtable error ${e.status}${e.message ? `: ${e.message}` : ""}`;
 }
 
 export default async function handler(req, res) {
@@ -62,26 +90,27 @@ export default async function handler(req, res) {
       if (!password || !safeEqual(password, cfg.entryPassword)) {
         return res.status(401).json({ error: "Incorrect entry password" });
       }
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || Number.isNaN(Date.parse(date))) {
-        return res.status(400).json({ error: "Enter a valid date" });
-      }
-      const nums = [emails, loaded, remain].map(Number);
-      if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 1000000)) {
-        return res.status(400).json({ error: "Counts must be whole numbers of 0 or more" });
-      }
-      const fields = { Date: date, Emails: nums[0], LoadedToQB: nums[1], Remain: nums[2] };
+      try {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || Number.isNaN(Date.parse(date))) {
+          return res.status(400).json({ error: "Enter a valid date" });
+        }
+        const nums = [emails, loaded, remain].map(Number);
+        if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 1000000)) {
+          return res.status(400).json({ error: "Counts must be whole numbers of 0 or more" });
+        }
+        const fields = { Date: date, Emails: nums[0], LoadedToQB: nums[1], Remain: nums[2] };
 
-      // Update the row for this date if it exists, otherwise create it.
-      const q = new URLSearchParams({ maxRecords: "1", filterByFormula: `IS_SAME({Date}, '${date}', 'day')` });
-      const found = await atFetch(cfg, `?${q}`);
-      if (!found.ok) throw new Error(`Airtable ${found.status}`);
-      const existing = (await found.json()).records[0];
+        // Update the row for this date if it exists, otherwise create it.
+        const q = new URLSearchParams({ maxRecords: "1", filterByFormula: `IS_SAME({Date}, '${date}', 'day')` });
+        const existing = (await (await atFetch(cfg, `?${q}`)).json()).records[0];
 
-      const w = existing
-        ? await atFetch(cfg, `/${existing.id}`, { method: "PATCH", body: JSON.stringify({ fields }) })
-        : await atFetch(cfg, "", { method: "POST", body: JSON.stringify({ fields }) });
-      if (!w.ok) throw new Error(`Airtable ${w.status}`);
-      return res.status(200).json({ ok: true, updated: Boolean(existing) });
+        existing
+          ? await atFetch(cfg, `/${existing.id}`, { method: "PATCH", body: JSON.stringify({ fields }) })
+          : await atFetch(cfg, "", { method: "POST", body: JSON.stringify({ fields }) });
+        return res.status(200).json({ ok: true, updated: Boolean(existing) });
+      } catch (e) {
+        return res.status(502).json({ error: explain(e) });
+      }
     }
 
     return res.status(405).json({ error: "Method not allowed" });
