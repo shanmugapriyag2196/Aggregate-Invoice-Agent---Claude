@@ -128,7 +128,7 @@ function EntryForm({ onSaved }) {
       if (!r.ok) throw new Error(j.error || "Save failed");
       setMsg({ ok: true, text: j.updated ? "Counts updated for this date." : "Counts saved." });
       setF({ ...f, emails: "", loaded: "", remain: "" });
-      onSaved();
+      onSaved(j.row);
     } catch (err) {
       setMsg({ ok: false, text: err.message });
     }
@@ -164,6 +164,10 @@ export default function App() {
       .then((r) => (r.ok ? r.json() : r.json().then((j) => Promise.reject(j.error))))
       .then((j) => { setRows(j.rows); setError(""); })
       .catch((e) => { setRows([]); setError(typeof e === "string" ? e : "Unable to load data"); });
+
+  // Merge a saved row locally so a save does not trigger another read from Airtable.
+  const applySaved = (row) =>
+    row && setRows((rs) => [...(rs || []).filter((r) => r.date !== row.date), row].sort((a, b) => a.date.localeCompare(b.date)));
 
   useEffect(() => { load(); }, []);
 
@@ -234,7 +238,7 @@ export default function App() {
       </header>
 
       <main className="main">
-        {error && <div className="banner">Could not load data: {error}. Check the Airtable settings in Vercel.</div>}
+        {error && <div className="banner">Could not load data: {error} <button className="link" onClick={load}>Try again</button></div>}
 
         {rows === null ? (
           <p className="muted">Loading…</p>
@@ -288,7 +292,7 @@ export default function App() {
                   </table>
                 )}
               </div>
-              <EntryForm onSaved={load} />
+              <EntryForm onSaved={applySaved} />
             </section>
 
             <section className="panel daily" id="days">

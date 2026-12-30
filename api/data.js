@@ -64,24 +64,34 @@ async function listRows(cfg) {
   return rows;
 }
 
-// Plain-language reason for a failed save, shown only after the entry password is accepted.
-function explain(e) {
+// Plain-language reason for a failed Airtable call. Airtable's own message is added only for authenticated saves.
+function explain(e, detail = false) {
   if (!(e instanceof AirtableError)) return "Unable to reach Airtable";
   if (e.status === 401) return "Airtable rejected the token. Check AIRTABLE_TOKEN in Vercel.";
-  if (e.status === 403) return "The Airtable token cannot write to this base. Add data.records:write and this base to the token.";
+  if (e.status === 403) return "The Airtable token cannot access this base. It needs data.records:read and data.records:write for this base.";
   if (e.status === 404) return "Airtable could not find the base or table. Check AIRTABLE_BASE_ID and AIRTABLE_TABLE in Vercel.";
-  if (e.status === 422) return `Airtable rejected the row: ${e.message || e.type}. Check the field names and types in the table.`;
-  return `Airtable error ${e.status}${e.message ? `: ${e.message}` : ""}`;
+  if (e.status === 429) {
+    return /BILLING_LIMIT/i.test(e.type)
+      ? "Airtable's monthly API call limit for this workspace is used up. It resets on the plan's billing date, or upgrade the Airtable plan."
+      : "Airtable is limiting requests (429). Wait about 30 seconds and try again. If it keeps happening, the workspace's monthly API limit may be used up.";
+  }
+  if (e.status === 422) return detail ? `Airtable rejected the row: ${e.message || e.type}. Check the field names and types in the table.` : "Airtable rejected the request. Check the table's field names and types.";
+  return `Airtable error ${e.status}${detail && e.message ? `: ${e.message}` : ""}`;
 }
 
 export default async function handler(req, res) {
   const cfg = env();
   if (!cfg.token || !cfg.base) return res.status(503).json({ error: "Airtable is not configured" });
-  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Cache-Control", req.method === "GET" ? "public, s-maxage=120, stale-while-revalidate=86400" : "no-store");
 
   try {
     if (req.method === "GET") {
-      return res.status(200).json({ rows: await listRows(cfg) });
+      try {
+        return res.status(200).json({ rows: await listRows(cfg) });
+      } catch (e) {
+        res.setHeader("Cache-Control", "no-store");
+        return res.status(e instanceof AirtableError && e.status === 429 ? 429 : 502).json({ error: explain(e) });
+      }
     }
 
     if (req.method === "POST") {
@@ -100,16 +110,21 @@ export default async function handler(req, res) {
         }
         const fields = { Date: date, Emails: nums[0], LoadedToQB: nums[1], Remain: nums[2] };
 
-        // Update the row for this date if it exists, otherwise create it.
-        const q = new URLSearchParams({ maxRecords: "1", filterByFormula: `IS_SAME({Date}, '${date}', 'day')` });
-        const existing = (await (await atFetch(cfg, `?${q}`)).json()).records[0];
-
-        existing
-          ? await atFetch(cfg, `/${existing.id}`, { method: "PATCH", body: JSON.stringify({ fields }) })
-          : await atFetch(cfg, "", { method: "POST", body: JSON.stringify({ fields }) });
-        return res.status(200).json({ ok: true, updated: Boolean(existing) });
+        // One call: update the row for this date, or create it (Airtable upsert on Date).
+        const w = await (
+          await atFetch(cfg, "", {
+            method: "PATCH",
+            body: JSON.stringify({ performUpsert: { fieldsToMergeOn: ["Date"] }, records: [{ fields }] }),
+          })
+        ).json();
+        const updated = (w.updatedRecords || []).length > 0;
+        return res.status(200).json({
+          ok: true,
+          updated,
+          row: { date, emails: nums[0], loaded: nums[1], remain: nums[2] },
+        });
       } catch (e) {
-        return res.status(502).json({ error: explain(e) });
+        return res.status(e instanceof AirtableError && e.status === 429 ? 429 : 502).json({ error: explain(e, true) });
       }
     }
 
